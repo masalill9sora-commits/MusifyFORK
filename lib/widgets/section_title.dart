@@ -33,11 +33,11 @@ class SectionTitle extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.only(top: 24, bottom: 14),
       child: Row(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 20, color: colorScheme.primary),
+            Icon(icon, size: 20, color: colorScheme.onSurface),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -46,9 +46,9 @@ class SectionTitle extends StatelessWidget {
                 title,
                 style: TextStyle(
                   color: colorScheme.onSurface,
-                  fontSize:
-                      Theme.of(context).textTheme.titleMedium?.fontSize ?? 16,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
                 ),
               ),
             ),

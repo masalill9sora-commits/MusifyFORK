@@ -39,6 +39,7 @@ import 'package:musify/services/settings_manager.dart';
 import 'package:musify/services/update_manager.dart';
 import 'package:musify/theme/app_colors.dart';
 import 'package:musify/theme/app_themes.dart';
+import 'package:musify/utilities/feature_text.dart';
 import 'package:musify/utilities/flutter_bottom_sheet.dart';
 import 'package:musify/utilities/flutter_toast.dart';
 import 'package:musify/utilities/language_utils.dart';
@@ -60,20 +61,87 @@ class SettingsPage extends StatelessWidget {
     final activatedColor = Theme.of(context).colorScheme.secondaryContainer;
     final inactivatedColor = Theme.of(context).colorScheme.surfaceContainerHigh;
 
-    final content = Column(
-      children: <Widget>[
-        _buildPreferencesSection(
-          context,
-          primaryColor,
-          activatedColor,
-          inactivatedColor,
-        ),
-        if (!offlineMode.value) _buildOnlineFeaturesSection(context),
-        const LocalSyncSettingsSection(),
-        _buildOthersSection(context),
-        const SizedBox(height: 20),
-        const MiniPlayerBottomSpace(),
-      ],
+    final content = ValueListenableBuilder<bool>(
+      valueListenable: offlineMode,
+      builder: (context, isOffline, _) => Column(
+        children: <Widget>[
+          _SettingsGroup(
+            title: context.l10n!.preferences,
+            icon: FluentIcons.options_24_filled,
+            description: featureText(
+              context,
+              uk: 'Тема, мова, звук та режим офлайн',
+              ru: 'Тема, язык, звук и режим офлайн',
+              en: 'Theme, language, audio and offline mode',
+            ),
+            child: _buildPreferencesSection(
+              context,
+              primaryColor,
+              activatedColor,
+              inactivatedColor,
+            ),
+          ),
+          if (!isOffline)
+            _SettingsGroup(
+              title: featureText(
+                context,
+                uk: 'Відтворення й рекомендації',
+                ru: 'Воспроизведение и рекомендации',
+                en: 'Playback and recommendations',
+              ),
+              icon: FluentIcons.music_note_2_play_20_regular,
+              description: featureText(
+                context,
+                uk: 'Автовідтворення, рекомендації та SponsorBlock',
+                ru: 'Автовоспроизведение, рекомендации и SponsorBlock',
+                en: 'Autoplay, recommendations and SponsorBlock',
+              ),
+              child: _buildOnlineFeaturesSection(context),
+            ),
+          _SettingsGroup(
+            title: featureText(
+              context,
+              uk: 'Бібліотека та дані',
+              ru: 'Библиотека и данные',
+              en: 'Library and data',
+            ),
+            icon: FluentIcons.toolbox_24_filled,
+            description: featureText(
+              context,
+              uk: 'Імпорт, публікації, резервні копії та очищення',
+              ru: 'Импорт, публикации, резервные копии и очистка',
+              en: 'Import, uploads, backups and cleanup',
+            ),
+            child: _buildToolsSection(context),
+          ),
+          if (LocalSyncService.instance.isSupportedPlatform)
+            _SettingsGroup(
+              title: context.l10n!.syncTitle,
+              icon: FluentIcons.phone_desktop_24_filled,
+              description: featureText(
+                context,
+                uk: 'Синхронізація між пристроями',
+                ru: 'Синхронизация между устройствами',
+                en: 'Sync between devices',
+              ),
+              child: const LocalSyncSettingsSection(showHeader: false),
+            ),
+          _SettingsGroup(
+            title: context.l10n!.others,
+            icon: FluentIcons.more_circle_24_filled,
+            description: featureText(
+              context,
+              uk: 'Про програму, ліцензії та журнали',
+              ru: 'О программе, лицензии и журналы',
+              en: 'About, licenses and logs',
+            ),
+            child: _buildOthersSection(context),
+          ),
+          if (!isOffline) _buildSponsorSection(context),
+          const SizedBox(height: 20),
+          const MiniPlayerBottomSpace(),
+        ],
+      ),
     );
 
     return Scaffold(
@@ -102,10 +170,6 @@ class SettingsPage extends StatelessWidget {
 
     return Column(
       children: [
-        SectionHeader(
-          title: context.l10n!.preferences,
-          icon: FluentIcons.options_24_filled,
-        ),
         CustomBar(
           context.l10n!.accentColor,
           FluentIcons.color_24_regular,
@@ -316,9 +380,6 @@ class SettingsPage extends StatelessWidget {
             );
           },
         ),
-
-        _buildToolsSection(context),
-        _buildSponsorSection(context),
       ],
     );
   }
@@ -327,8 +388,107 @@ class SettingsPage extends StatelessWidget {
     return Column(
       children: [
         SectionHeader(
-          title: context.l10n!.tools,
-          icon: FluentIcons.toolbox_24_filled,
+          title: featureText(
+            context,
+            uk: 'Бібліотека та резервна копія',
+            ru: 'Библиотека и резервная копия',
+            en: 'Library and backup',
+          ),
+        ),
+        CustomBar(
+          Localizations.localeOf(context).languageCode == 'uk'
+              ? 'Мої публікації'
+              : Localizations.localeOf(context).languageCode == 'ru'
+              ? 'Мои публикации'
+              : 'My uploads',
+          FluentIcons.music_note_2_24_regular,
+          onTap: () => context.push('/settings/community'),
+        ),
+        CustomBar(
+          featureText(
+            context,
+            uk: 'Імпорт плейлистів',
+            ru: 'Импорт плейлистов',
+            en: 'Import playlists',
+          ),
+          FluentIcons.arrow_upload_24_regular,
+          description: 'Spotify · YouTube · YouTube Music · CSV',
+          onTap: () => context.push('/settings/import'),
+        ),
+        CustomBar(
+          context.l10n!.backupUserData,
+          FluentIcons.cloud_sync_24_regular,
+          onTap: () => _backupUserData(context),
+        ),
+        CustomBar(
+          context.l10n!.restoreUserData,
+          FluentIcons.cloud_add_24_regular,
+          onTap: () async {
+            var storageChanged = false;
+            try {
+              await LocalSyncService.instance.pauseForStorageRestore();
+              if (!context.mounted) return;
+              final result = await restoreData(
+                context,
+                onStorageChanged: (changed) => storageChanged = changed,
+              );
+              if (result.success) {
+                reloadSettingsFromStorage();
+                reloadSongLibraryStateFromStorage();
+                reloadPlaylistLibraryStateFromStorage();
+                reloadSearchHistoryFromStorage();
+                listeningStatsService.reload();
+                await audioHandler.setShuffleMode(
+                  shuffleNotifier.value
+                      ? AudioServiceShuffleMode.all
+                      : AudioServiceShuffleMode.none,
+                );
+                await audioHandler.setRepeatMode(repeatNotifier.value);
+                themeMode = getThemeMode(themeModeSetting);
+                brightness = getBrightnessFromThemeMode(themeMode);
+                if (context.mounted) {
+                  await Musify.updateAppState(
+                    context,
+                    newThemeMode: themeMode,
+                    newLocale: languageSetting,
+                    newAccentColor: primaryColorSetting,
+                    useSystemColor: useSystemColor.value,
+                  );
+                  NavigationManager.refreshRouter();
+                }
+              }
+              if (context.mounted) {
+                showToast(
+                  context,
+                  result.message,
+                  icon: result.success
+                      ? null
+                      : FluentIcons.error_circle_24_regular,
+                );
+              }
+            } catch (e, str) {
+              logger.log('Error restoring data', error: e, stackTrace: str);
+              if (context.mounted) {
+                showToast(
+                  context,
+                  context.l10n!.error,
+                  icon: FluentIcons.error_circle_24_regular,
+                );
+              }
+            } finally {
+              await LocalSyncService.instance.resumeAfterStorageRestore(
+                storageChanged: storageChanged,
+              );
+            }
+          },
+        ),
+        SectionHeader(
+          title: featureText(
+            context,
+            uk: 'Очищення',
+            ru: 'Очистка',
+            en: 'Cleanup',
+          ),
         ),
         CustomBar(
           context.l10n!.clearCache,
@@ -408,79 +568,7 @@ class SettingsPage extends StatelessWidget {
             },
           ),
         ),
-        CustomBar(
-          context.l10n!.importSpotifyPlaylist,
-          FluentIcons.arrow_upload_24_regular,
-          onTap: () => context.push('/settings/import-spotify-playlist'),
-        ),
-        CustomBar(
-          context.l10n!.backupUserData,
-          FluentIcons.cloud_sync_24_regular,
-          onTap: () => _backupUserData(context),
-        ),
-        CustomBar(
-          context.l10n!.restoreUserData,
-          FluentIcons.cloud_add_24_regular,
-          onTap: () async {
-            var storageChanged = false;
-            try {
-              await LocalSyncService.instance.pauseForStorageRestore();
-              if (!context.mounted) return;
-              final result = await restoreData(
-                context,
-                onStorageChanged: (changed) => storageChanged = changed,
-              );
-              if (result.success) {
-                reloadSettingsFromStorage();
-                reloadSongLibraryStateFromStorage();
-                reloadPlaylistLibraryStateFromStorage();
-                reloadSearchHistoryFromStorage();
-                listeningStatsService.reload();
-                await audioHandler.setShuffleMode(
-                  shuffleNotifier.value
-                      ? AudioServiceShuffleMode.all
-                      : AudioServiceShuffleMode.none,
-                );
-                await audioHandler.setRepeatMode(repeatNotifier.value);
-                themeMode = getThemeMode(themeModeSetting);
-                brightness = getBrightnessFromThemeMode(themeMode);
-                if (context.mounted) {
-                  await Musify.updateAppState(
-                    context,
-                    newThemeMode: themeMode,
-                    newLocale: languageSetting,
-                    newAccentColor: primaryColorSetting,
-                    useSystemColor: useSystemColor.value,
-                  );
-                  NavigationManager.refreshRouter();
-                }
-              }
-              if (context.mounted) {
-                showToast(
-                  context,
-                  result.message,
-                  icon: result.success
-                      ? null
-                      : FluentIcons.error_circle_24_regular,
-                );
-              }
-            } catch (e, str) {
-              logger.log('Error restoring data', error: e, stackTrace: str);
-              if (context.mounted) {
-                showToast(
-                  context,
-                  context.l10n!.error,
-                  icon: FluentIcons.error_circle_24_regular,
-                );
-              }
-            } finally {
-              await LocalSyncService.instance.resumeAfterStorageRestore(
-                storageChanged: storageChanged,
-              );
-            }
-          },
-        ),
-        if (!isFdroidBuild && isMobilePlatform)
+        if (!offlineMode.value && !isFdroidBuild && isMobilePlatform)
           CustomBar(
             context.l10n!.downloadAppUpdate,
             FluentIcons.arrow_download_24_regular,
@@ -547,10 +635,6 @@ class SettingsPage extends StatelessWidget {
   Widget _buildOthersSection(BuildContext context) {
     return Column(
       children: [
-        SectionHeader(
-          title: context.l10n!.others,
-          icon: FluentIcons.more_circle_24_filled,
-        ),
         CustomBar(
           context.l10n!.licenses,
           FluentIcons.document_24_regular,
@@ -1016,5 +1100,45 @@ class SettingsPage extends StatelessWidget {
         );
       }
     }
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({
+    required this.title,
+    required this.icon,
+    required this.description,
+    required this.child,
+  });
+  final String title;
+  final IconData icon;
+  final String description;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          key: PageStorageKey<String>('settings-$title'),
+          maintainState: true,
+          leading: Icon(icon, color: colors.primary),
+          title: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            description,
+            style: TextStyle(color: colors.onSurfaceVariant),
+          ),
+          children: [child],
+        ),
+      ),
+    );
   }
 }

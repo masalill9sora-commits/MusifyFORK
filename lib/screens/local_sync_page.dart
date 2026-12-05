@@ -80,7 +80,8 @@ Future<void> _setLocalSync(BuildContext context, bool enabled) async {
 
 /// The Settings entry: on/off plus the last sync, opening [LocalSyncPage].
 class LocalSyncSettingsSection extends StatelessWidget {
-  const LocalSyncSettingsSection({super.key});
+  const LocalSyncSettingsSection({super.key, this.showHeader = true});
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -91,10 +92,11 @@ class LocalSyncSettingsSection extends StatelessWidget {
 
     return Column(
       children: [
-        SectionHeader(
-          title: l10n.syncTitle,
-          icon: FluentIcons.phone_desktop_24_filled,
-        ),
+        if (showHeader)
+          SectionHeader(
+            title: l10n.syncTitle,
+            icon: FluentIcons.phone_desktop_24_filled,
+          ),
         ValueListenableBuilder<bool>(
           valueListenable: localSyncEnabled,
           builder: (context, enabled, _) => ValueListenableBuilder<DateTime?>(

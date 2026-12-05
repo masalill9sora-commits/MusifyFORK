@@ -1,4 +1,11 @@
 {
+  "spotifyLinkInstructions": "Вставьте ссылку на публичный плейлист Spotify. Musify найдёт подходящие треки в YouTube Music; результаты могут отличаться. Импортируются только треки, доступные в Spotify, поэтому список может быть неполным. Приватные плейлисты не поддерживаются.",
+  "spotifyLinkLabel": "Ссылка на плейлист Spotify",
+  "spotifyLinkButton": "Импортировать по ссылке",
+  "spotifyLinkInvalid": "Введите правильную ссылку на плейлист Spotify.",
+  "spotifyLinkUnavailable": "Не удалось прочитать плейлист. Проверьте, что он публичный, или используйте CSV ниже.",
+  "spotifyCsvAlternative": "Или импортируйте из CSV",
+  "allContent": "Все",
   "about": "О приложении",
   "accentChangeMsg": "Цвет акцента успешно изменён",
   "accentColor": "Цвет акцента",

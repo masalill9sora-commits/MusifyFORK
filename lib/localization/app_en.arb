@@ -1,4 +1,11 @@
 {
+  "spotifyLinkInstructions": "Paste a public Spotify playlist link. Musify searches YouTube Music for matching songs; matches may differ. Only tracks exposed by Spotify can be imported, so the list may be incomplete. Private playlists are not supported.",
+  "spotifyLinkLabel": "Spotify playlist link",
+  "spotifyLinkButton": "Import from link",
+  "spotifyLinkInvalid": "Enter a valid Spotify playlist link.",
+  "spotifyLinkUnavailable": "Could not read this playlist. Check that it is public and try again, or use CSV below.",
+  "spotifyCsvAlternative": "Or import from CSV",
+  "allContent": "All",
   "about": "About",
   "accentChangeMsg": "Accent color updated successfully",
   "accentColor": "Accent color",

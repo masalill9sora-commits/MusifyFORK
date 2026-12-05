@@ -19,11 +19,13 @@
  *     please visit: https://github.com/gokadzev/Musify
  */
 
-import 'dart:math' as math;
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/models/position_data.dart';
 import 'package:musify/screens/now_playing_page.dart';
@@ -47,10 +49,10 @@ final Stream<PositionData> _positionStream = audioHandler.positionDataStream
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
-  static const double playerHeight = 72;
-  static const double _borderRadius = 20;
-  static const double _artworkSize = 52;
-  static const double _artworkRadius = 14;
+  static const double playerHeight = 60;
+  static const double _borderRadius = 8;
+  static const double _artworkSize = 44;
+  static const double _artworkRadius = 4;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +104,54 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
   static const double _swipeUpVelocity = -300;
 
   bool _pressed = false;
+  Color? _artworkBackground;
+  String? _artworkKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateArtworkColor();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MiniPlayerBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.metadata.artUri != widget.metadata.artUri ||
+        oldWidget.metadata.extras?['artWorkPath'] !=
+            widget.metadata.extras?['artWorkPath']) {
+      _updateArtworkColor();
+    }
+  }
+
+  Future<void> _updateArtworkColor() async {
+    final uri = widget.metadata.artUri;
+    final path = widget.metadata.extras?['artWorkPath'];
+    final key = '${uri ?? ''}|${path ?? ''}';
+    _artworkKey = key;
+    _artworkBackground = null;
+    ImageProvider? image;
+    if (uri?.scheme == 'file' && path is String && path.isNotEmpty) {
+      image = FileImage(File(path));
+    } else if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+      image = CachedNetworkImageProvider(uri.toString());
+    }
+    if (image == null) return;
+    try {
+      final palette = await ColorScheme.fromImageProvider(
+        provider: image,
+        brightness: Brightness.dark,
+      );
+      if (!mounted || _artworkKey != key) return;
+      setState(() {
+        _artworkBackground = Color.alphaBlend(
+          Colors.black.withValues(alpha: .20),
+          palette.primaryContainer,
+        );
+      });
+    } catch (_) {
+      // Keep the neutral fallback when an image cannot be decoded.
+    }
+  }
 
   void _setPressed(bool value) {
     if (_pressed != value) setState(() => _pressed = value);
@@ -149,7 +199,9 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
           height: MiniPlayer.playerHeight,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHigh,
+            color: colorScheme.brightness == Brightness.dark
+                ? (_artworkBackground ?? colorScheme.surfaceContainerHigh)
+                : colorScheme.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(MiniPlayer._borderRadius),
             boxShadow: [
               BoxShadow(
@@ -160,31 +212,60 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
             ],
           ),
           clipBehavior: Clip.antiAlias,
-          child: Row(
+          child: Stack(
             children: [
-              _Artwork(metadata: metadata),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeIn,
-                  switchOutCurve: Curves.easeOut,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [...previous, if (current != null) current],
+              Row(
+                children: [
+                  _Artwork(metadata: metadata),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      switchInCurve: Curves.easeIn,
+                      switchOutCurve: Curves.easeOut,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [...previous, if (current != null) current],
+                      ),
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(opacity: animation, child: child),
+                      child: _Metadata(
+                        key: ValueKey(metadata.id),
+                        title: metadata.title,
+                        artist: metadata.artist,
+                      ),
+                    ),
                   ),
-                  transitionBuilder: (child, animation) =>
-                      FadeTransition(opacity: animation, child: child),
-                  child: _Metadata(
-                    key: ValueKey(metadata.id),
-                    title: metadata.title,
-                    artist: metadata.artist,
+                  _Controls(
+                    playbackState: widget.playbackState,
+                    hasNext: widget.hasNext,
                   ),
-                ),
+                ],
               ),
-              _Controls(
-                playbackState: widget.playbackState,
-                fallbackDuration: metadata.duration,
-                hasNext: widget.hasNext,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: StreamBuilder<PositionData>(
+                  stream: _positionStream,
+                  builder: (context, snapshot) {
+                    final data = snapshot.data;
+                    final total = data != null && data.duration > Duration.zero
+                        ? data.duration
+                        : (metadata.duration ?? Duration.zero);
+                    final progress = data == null || total == Duration.zero
+                        ? 0.0
+                        : (data.position.inMilliseconds / total.inMilliseconds)
+                              .clamp(0.0, 1.0);
+                    return LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 2,
+                      backgroundColor: colorScheme.onSurface.withValues(
+                        alpha: 0.18,
+                      ),
+                      valueColor: AlwaysStoppedAnimation(colorScheme.onSurface),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -256,7 +337,7 @@ class _Metadata extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: colorScheme.secondary,
+                color: colorScheme.onSurface,
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.1,
@@ -282,183 +363,78 @@ class _Metadata extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({
-    required this.playbackState,
-    required this.fallbackDuration,
-    required this.hasNext,
-  });
-
+  const _Controls({required this.playbackState, required this.hasNext});
   final PlaybackState playbackState;
-  final Duration? fallbackDuration;
   final bool hasNext;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _PlayButton(
-          playbackState: playbackState,
-          fallbackDuration: fallbackDuration,
-        ),
-        if (hasNext) ...[
-          const SizedBox(width: 8),
-          IconButton.filledTonal(
+        if (hasNext)
+          IconButton(
             onPressed: audioHandler.skipToNext,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-            icon: const Icon(FluentIcons.next_24_filled, size: 22),
+            tooltip: context.l10n!.skipToNext,
+            icon: Icon(
+              FluentIcons.next_24_filled,
+              color: colors.onSurface,
+              size: 23,
+            ),
           ),
-        ],
+        _PlayButton(playbackState: playbackState),
       ],
     );
   }
 }
 
 class _PlayButton extends StatelessWidget {
-  const _PlayButton({
-    required this.playbackState,
-    required this.fallbackDuration,
-  });
-
-  static const double _size = 48;
-
+  const _PlayButton({required this.playbackState});
   final PlaybackState playbackState;
-  final Duration? fallbackDuration;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final processingState = playbackState.processingState;
-    final isPlaying = playbackState.playing;
-    final isLoading =
-        processingState == AudioProcessingState.loading ||
-        processingState == AudioProcessingState.buffering;
-    final isCompleted = processingState == AudioProcessingState.completed;
-
-    final IconData icon;
-    final VoidCallback onPressed;
-    if (isCompleted) {
-      icon = FluentIcons.arrow_counterclockwise_24_filled;
-      onPressed = audioHandler.playAgain;
-    } else if (isPlaying) {
-      icon = FluentIcons.pause_16_filled;
-      onPressed = audioHandler.pause;
-    } else {
-      icon = FluentIcons.play_16_filled;
-      onPressed = audioHandler.play;
-    }
-
-    return SizedBox.square(
-      dimension: _size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          RepaintBoundary(
-            child: StreamBuilder<PositionData>(
-              stream: _positionStream,
-              builder: (context, snapshot) {
-                return CustomPaint(
-                  size: const Size.square(_size),
-                  painter: _WavyProgressPainter(
-                    progress: _progressOf(snapshot.data),
-                    trackColor: colorScheme.surfaceContainerHighest,
-                    progressColor: colorScheme.primary,
-                  ),
-                );
-              },
+    final color = Theme.of(context).colorScheme.onSurface;
+    final state = playbackState.processingState;
+    final loading =
+        state == AudioProcessingState.loading ||
+        state == AudioProcessingState.buffering;
+    final completed = state == AudioProcessingState.completed;
+    if (loading) {
+      return SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: SizedBox.square(
+            dimension: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation(color),
             ),
           ),
-          if (isLoading)
-            SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
-              ),
-            )
-          else
-            IconButton(
-              onPressed: onPressed,
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-              hoverColor: Colors.transparent,
-              icon: Icon(icon, color: colorScheme.primary, size: 22),
-            ),
-        ],
+        ),
+      );
+    }
+    return IconButton(
+      tooltip: completed
+          ? context.l10n!.replay
+          : playbackState.playing
+          ? context.l10n!.pause
+          : context.l10n!.play,
+      onPressed: completed
+          ? audioHandler.playAgain
+          : playbackState.playing
+          ? audioHandler.pause
+          : audioHandler.play,
+      icon: Icon(
+        completed
+            ? FluentIcons.arrow_counterclockwise_24_filled
+            : playbackState.playing
+            ? FluentIcons.pause_24_filled
+            : FluentIcons.play_24_filled,
+        color: color,
+        size: 27,
       ),
     );
   }
-
-  double _progressOf(PositionData? data) {
-    if (data == null) return 0;
-    final total = data.duration > Duration.zero
-        ? data.duration
-        : (fallbackDuration ?? Duration.zero);
-    if (total == Duration.zero) return 0;
-    return (data.position.inMilliseconds / total.inMilliseconds).clamp(
-      0.0,
-      1.0,
-    );
-  }
-}
-
-class _WavyProgressPainter extends CustomPainter {
-  const _WavyProgressPainter({
-    required this.progress,
-    required this.trackColor,
-    required this.progressColor,
-  });
-
-  static const double _strokeWidth = 3;
-  static const double _waveAmplitude = 1.5;
-  static const double _waveFrequency = 12;
-  static const double _startAngle = -math.pi / 2;
-
-  final double progress;
-  final Color trackColor;
-  final Color progressColor;
-
-  Path _arc(Size size, double sweep) {
-    final center = size.center(Offset.zero);
-    final baseRadius = (size.width - _strokeWidth) / 2;
-    final steps = (sweep.abs() * 180 / math.pi).round().clamp(4, 720);
-    final path = Path();
-
-    for (var i = 0; i <= steps; i++) {
-      final angle = _startAngle + sweep * i / steps;
-      final r = baseRadius + _waveAmplitude * math.sin(_waveFrequency * angle);
-      final point = center + Offset.fromDirection(angle, r);
-      if (i == 0) {
-        path.moveTo(point.dx, point.dy);
-      } else {
-        path.lineTo(point.dx, point.dy);
-      }
-    }
-    return path;
-  }
-
-  Paint _paint(Color color) => Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = _strokeWidth
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawPath(_arc(size, 2 * math.pi), _paint(trackColor));
-    if (progress > 0) {
-      canvas.drawPath(
-        _arc(size, 2 * math.pi * progress),
-        _paint(progressColor),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WavyProgressPainter old) =>
-      old.progress != progress ||
-      old.trackColor != trackColor ||
-      old.progressColor != progressColor;
 }

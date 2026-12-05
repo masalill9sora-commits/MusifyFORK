@@ -34,6 +34,7 @@ import 'package:musify/services/common_services.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/listening_stats_service.dart';
 import 'package:musify/services/settings_manager.dart';
+import 'package:musify/utilities/community_audio_url.dart';
 import 'package:musify/utilities/map_utils.dart';
 import 'package:musify/utilities/media_duration.dart';
 import 'package:musify/utilities/mediaitem.dart';
@@ -1465,6 +1466,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
             final ytid = nextSong['ytid'];
 
             if (ytid != null &&
+                nextSong['communityStreamUrl'] == null &&
                 !isSongAlreadyOffline(ytid) &&
                 !_preloadedYtIds.contains(ytid) &&
                 !_preloadingYtIds.contains(ytid)) {
@@ -2032,6 +2034,11 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       return _getOfflineSongUrl(song);
     }
 
+    final communityUrl = song['communityStreamUrl']?.toString();
+    if (communityUrl != null && communityUrl.isNotEmpty) {
+      if (isCommunityAudioUrl(communityUrl)) return communityUrl;
+      return null;
+    }
     return fetchSongStreamUrl(song['ytid'], song['isLive'] ?? false);
   }
 
@@ -2210,7 +2217,9 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
     if (invalidateCache) await invalidateSongStreamCache(songId);
 
-    final freshUrl = await fetchSongStreamUrl(songId, song['isLive'] ?? false);
+    final freshUrl = song['communityStreamUrl'] != null
+        ? await _getPlaybackUrl(song, false)
+        : await fetchSongStreamUrl(songId, song['isLive'] ?? false);
     if (freshUrl == null || freshUrl.isEmpty) return false;
 
     final freshSource = await buildAudioSource(song, freshUrl, false);
@@ -2377,7 +2386,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         tag: tag,
       );
 
-      if (!sponsorBlockSupport.value) {
+      if (!sponsorBlockSupport.value || song['communityStreamUrl'] != null) {
         return audioSource;
       }
 

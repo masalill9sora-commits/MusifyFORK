@@ -22,6 +22,7 @@
 import 'dart:async';
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
@@ -33,6 +34,7 @@ import 'package:musify/services/router_service.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/utilities/async_loader.dart';
+import 'package:musify/utilities/feature_text.dart';
 import 'package:musify/utilities/flutter_toast.dart';
 import 'package:musify/utilities/offline_playlist_dialogs.dart';
 import 'package:musify/utilities/playlist_dialogs.dart';
@@ -114,7 +116,23 @@ class _LibraryPageState extends State<LibraryPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n!.library)),
+      appBar: AppBar(
+        title: Text(context.l10n!.library),
+        actions: [
+          IconButton(
+            tooltip: featureText(
+              context,
+              uk: 'Імпорт плейлистів',
+              ru: 'Импорт плейлистов',
+              en: 'Import playlists',
+            ),
+            onPressed: offlineMode.value
+                ? null
+                : () => context.push('/settings/import'),
+            icon: const Icon(FluentIcons.arrow_upload_24_regular),
+          ),
+        ],
+      ),
       body: AnimatedBuilder(
         animation: Listenable.merge([
           pinnedPlaylistIds,

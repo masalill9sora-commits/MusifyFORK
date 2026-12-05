@@ -27,9 +27,12 @@ import 'package:musify/constants/version.dart';
 import 'package:musify/screens/about_page.dart';
 import 'package:musify/screens/artist_page.dart';
 import 'package:musify/screens/bottom_navigation_page.dart';
+import 'package:musify/screens/community_page.dart';
 import 'package:musify/screens/equalizer_page.dart';
 import 'package:musify/screens/home_page.dart';
+import 'package:musify/screens/import_hub_page.dart';
 import 'package:musify/screens/import_spotify_playlist_page.dart';
+import 'package:musify/screens/import_youtube_playlist_page.dart';
 import 'package:musify/screens/library_page.dart';
 import 'package:musify/screens/local_sync_page.dart';
 import 'package:musify/screens/playlist_folder_page.dart';
@@ -285,6 +288,23 @@ class NavigationManager {
                 path: 'equalizer',
                 pageBuilder: (context, state) =>
                     _pushPage(child: const EqualizerPage(), state: state),
+              ),
+              GoRoute(
+                path: 'community',
+                pageBuilder: (context, state) =>
+                    _pushPage(child: const CommunityPage(), state: state),
+              ),
+              GoRoute(
+                path: 'import',
+                pageBuilder: (context, state) =>
+                    _pushPage(child: const ImportHubPage(), state: state),
+              ),
+              GoRoute(
+                path: 'import-youtube-playlist',
+                pageBuilder: (context, state) => _pushPage(
+                  child: const ImportYoutubePlaylistPage(),
+                  state: state,
+                ),
               ),
               GoRoute(
                 path: 'import-spotify-playlist',

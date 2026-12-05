@@ -26,6 +26,7 @@ import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/services/common_services.dart';
+import 'package:musify/services/community_service.dart';
 import 'package:musify/services/listening_stats_service.dart';
 import 'package:musify/services/playlists_manager.dart';
 import 'package:musify/services/settings_manager.dart';
@@ -33,6 +34,7 @@ import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/utilities/async_loader.dart';
 import 'package:musify/utilities/listening_stats_utils.dart';
 import 'package:musify/widgets/announcement_box.dart';
+import 'package:musify/widgets/home_visuals.dart';
 import 'package:musify/widgets/listening_recap_card.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
 import 'package:musify/widgets/playlist_cube.dart';
@@ -40,7 +42,11 @@ import 'package:musify/widgets/recommended_songs_section.dart';
 import 'package:musify/widgets/section_header.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.suggestedPlaylists, this.recommendedSongs});
+
+  // Optional data sources allow deterministic UI tests without network access.
+  final Future<List>? suggestedPlaylists;
+  final Future<List>? recommendedSongs;
 
   @override
   _HomePageState createState() => _HomePageState();
@@ -49,71 +55,149 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final Future<List> _suggestedPlaylistsFuture;
   late Future<List> _recommendedSongsFuture;
+  late Future<List> _publishedSongsFuture;
+  int _filter = 0;
 
   @override
   void initState() {
     super.initState();
-    _suggestedPlaylistsFuture = getPlaylists(
-      playlistsNum: recommendedCubesNumber,
-    );
-    _recommendedSongsFuture = getRecommendedSongs();
+    _suggestedPlaylistsFuture =
+        widget.suggestedPlaylists ??
+        getPlaylists(playlistsNum: recommendedCubesNumber);
+    _recommendedSongsFuture = widget.recommendedSongs ?? getRecommendedSongs();
+    _publishedSongsFuture = _loadPublishedSongs();
+    communityCatalogRevision.addListener(_refreshPublishedSongs);
     externalRecommendations.addListener(_refreshRecommendedSongs);
   }
 
   @override
   void dispose() {
+    communityCatalogRevision.removeListener(_refreshPublishedSongs);
     externalRecommendations.removeListener(_refreshRecommendedSongs);
     super.dispose();
+  }
+
+  Future<List> _loadPublishedSongs() async {
+    try {
+      return await CommunityService.instance.recentSongs();
+    } catch (e, stack) {
+      logger.log('Error loading published songs', error: e, stackTrace: stack);
+      return [];
+    }
+  }
+
+  void _refreshPublishedSongs() {
+    if (mounted) setState(() => _publishedSongsFuture = _loadPublishedSongs());
   }
 
   void _refreshRecommendedSongs() {
     if (!mounted) return;
     setState(() {
-      _recommendedSongsFuture = getRecommendedSongs();
+      _recommendedSongsFuture =
+          widget.recommendedSongs ?? getRecommendedSongs();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final playlistHeight = MediaQuery.sizeOf(context).height * 0.25 / 1.1;
+    final playlistHeight = (MediaQuery.sizeOf(context).width * 0.39).clamp(
+      132.0,
+      190.0,
+    );
+    final l10n = context.l10n!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Musify.')),
-      body: SingleChildScrollView(
-        padding: commonSingleChildScrollViewPadding,
-        child: Column(
-          children: [
-            ValueListenableBuilder<String?>(
-              valueListenable: announcementURL,
-              builder: (_, _url, __) {
-                if (_url == null) return const SizedBox.shrink();
-                final isSponsorshipAnnouncement = isSponsorshipAnnouncementUrl(
-                  _url,
-                );
-                final _message = isSponsorshipAnnouncement
-                    ? context.l10n!.sponsorProject
-                    : context.l10n!.newAnnouncement;
-                final _icon = isSponsorshipAnnouncement
-                    ? FluentIcons.heart_24_filled
-                    : FluentIcons.megaphone_24_filled;
-
-                return AnnouncementBox(
-                  message: _message,
-                  url: _url,
-                  icon: _icon,
-                  onDismiss: () async {
-                    announcementURL.value = null;
-                  },
-                );
-              },
+      body: Column(
+        children: [
+          HomeFilterBar(
+            labels: [
+              l10n.allContent,
+              l10n.timeMachine,
+              l10n.playlists,
+              l10n.songs,
+            ],
+            selected: _filter,
+            onSelected: (value) => setState(() => _filter = value),
+            settingsLabel: l10n.settings,
+            onSettings: () => context.go('/settings'),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ValueListenableBuilder<String?>(
+                    valueListenable: announcementURL,
+                    builder: (_, url, __) {
+                      if (url == null) return const SizedBox.shrink();
+                      final isSponsor = isSponsorshipAnnouncementUrl(url);
+                      return AnnouncementBox(
+                        message: isSponsor
+                            ? l10n.sponsorProject
+                            : l10n.newAnnouncement,
+                        url: url,
+                        icon: isSponsor
+                            ? FluentIcons.heart_24_filled
+                            : FluentIcons.megaphone_24_filled,
+                        onDismiss: () async {
+                          announcementURL.value = null;
+                        },
+                      );
+                    },
+                  ),
+                  if (_filter == 0) ...[
+                    const SizedBox(height: 14),
+                    _buildQuickPlaylists(),
+                    const SizedBox(height: 22),
+                  ],
+                  if (_filter == 0 || _filter == 1) ...[
+                    _buildStatsBanner(),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_filter == 0 || _filter == 2) ...[
+                    _buildSuggestedPlaylists(playlistHeight),
+                    _buildSuggestedPlaylists(
+                      playlistHeight,
+                      showOnlyLiked: true,
+                    ),
+                  ],
+                  if (_filter == 0 || _filter == 1)
+                    _buildCurrentMonthRecapSection(),
+                  if (_filter == 0 || _filter == 3)
+                    _buildRecommendedSongsSection(),
+                  const MiniPlayerBottomSpace(),
+                ],
+              ),
             ),
-            _buildSuggestedPlaylists(playlistHeight),
-            _buildSuggestedPlaylists(playlistHeight, showOnlyLiked: true),
-            _buildCurrentMonthRecapSection(),
-            _buildRecommendedSongsSection(),
-            const MiniPlayerBottomSpace(),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildQuickPlaylists() {
+    return FutureBuilder<List>(
+      future: _suggestedPlaylistsFuture,
+      builder: (context, snapshot) {
+        final playlists = (snapshot.data ?? [])
+            .whereType<Map>()
+            .take(2)
+            .toList();
+        return HomeQuickPlaylists(
+          playlists: playlists,
+          onOpen: (playlist) =>
+              context.push('/home/playlist/${playlist['ytid']}'),
+        );
+      },
+    );
+  }
+
+  Widget _buildStatsBanner() {
+    return HomeStatsBanner(
+      title: context.l10n!.timeMachine,
+      subtitle: context.l10n!.listeningStats,
+      buttonLabel: context.l10n!.tapToView,
+      onOpen: () => context.push('/home/timeMachine'),
     );
   }
 
@@ -153,70 +237,90 @@ class _HomePageState extends State<HomePage> {
         ? context.l10n!.backToFavorites
         : context.l10n!.suggestedPlaylists;
     final itemsNumber = playlists.length.clamp(0, recommendedCubesNumber);
-    final isLargeScreen = MediaQuery.of(context).size.width > 480;
-
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(
-          title: sectionTitle,
-          icon: showOnlyLiked
-              ? FluentIcons.heart_24_filled
-              : FluentIcons.list_24_filled,
-        ),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: playlistHeight),
-          child: isLargeScreen
-              ? _buildHorizontalList(playlists, itemsNumber, playlistHeight)
-              : _buildCarouselView(playlists, itemsNumber, playlistHeight),
+        SectionHeader(title: sectionTitle),
+        SizedBox(
+          height:
+              playlistHeight +
+              16 +
+              MediaQuery.textScalerOf(context).scale(14) * 4.0,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: itemsNumber,
+            separatorBuilder: (_, _) => const SizedBox(width: 14),
+            itemBuilder: (context, index) {
+              final playlist = playlists[index] as Map;
+              final title = playlist['title']?.toString() ?? '';
+              return SizedBox(
+                width: playlistHeight,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () =>
+                        context.push('/home/playlist/${playlist['ytid']}'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PlaylistCube(
+                          playlist,
+                          size: playlistHeight,
+                          borderRadius: 6,
+                          showTypeLabel: false,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          playlist['isAlbum'] == true
+                              ? context.l10n!.album
+                              : context.l10n!.playlist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildHorizontalList(
-    List<dynamic> playlists,
-    int itemCount,
-    double height,
-  ) {
-    return ListView.builder(
-      scrollDirection: Axis.horizontal,
-      itemCount: itemCount,
-      itemBuilder: (context, index) {
-        final playlist = playlists[index];
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: GestureDetector(
-            onTap: () => context.push('/home/playlist/${playlist['ytid']}'),
-            child: PlaylistCube(playlist, size: height),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildCarouselView(
-    List<dynamic> playlists,
-    int itemCount,
-    double height,
-  ) {
-    return CarouselView.weighted(
-      flexWeights: const <int>[3, 2, 1],
-      itemSnapping: true,
-      onTap: (index) =>
-          context.push('/home/playlist/${playlists[index]['ytid']}'),
-      children: List.generate(itemCount, (index) {
-        return PlaylistCube(playlists[index], size: height * 2);
-      }),
-    );
-  }
-
   Widget _buildRecommendedSongsSection() {
-    return AsyncLoader<List<dynamic>>(
-      future: _recommendedSongsFuture,
-      builder: (context, data) {
-        if (data.isEmpty) return const SizedBox.shrink();
-        return _buildRecommendedForYouSection(context, data);
-      },
+    // Render each source independently; a slow or unavailable source does not
+    // suppress the other. Published songs appear in the regular recommendations.
+    return FutureBuilder<List>(
+      future: _publishedSongsFuture,
+      builder: (context, published) => FutureBuilder<List>(
+        future: _recommendedSongsFuture,
+        builder: (context, recommended) {
+          final songs = <dynamic>[...?published.data, ...?recommended.data];
+          if (songs.isEmpty) return const SizedBox.shrink();
+          return _buildRecommendedForYouSection(context, songs);
+        },
+      ),
     );
   }
 

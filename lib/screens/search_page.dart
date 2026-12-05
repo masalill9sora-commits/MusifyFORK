@@ -31,6 +31,7 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/models/radio_model.dart';
 import 'package:musify/services/common_services.dart';
+import 'package:musify/services/community_service.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/playlists_manager.dart';
 import 'package:musify/services/router_service.dart';
@@ -65,6 +66,7 @@ const _maxArtists = 3;
 class _SearchResults {
   const _SearchResults({
     this.songs = const [],
+    this.publishedSongs = const [],
     this.artists = const [],
     this.albums = const [],
     this.playlists = const [],
@@ -72,6 +74,7 @@ class _SearchResults {
   });
 
   final List<dynamic> songs;
+  final List<dynamic> publishedSongs;
   final List<Map<String, dynamic>> artists;
   final List<dynamic> albums;
   final List<dynamic> playlists;
@@ -79,6 +82,7 @@ class _SearchResults {
 
   bool get isEmpty =>
       songs.isEmpty &&
+      publishedSongs.isEmpty &&
       artists.isEmpty &&
       albums.isEmpty &&
       playlists.isEmpty &&
@@ -86,6 +90,7 @@ class _SearchResults {
 
   _SearchResults copyWith({
     List<dynamic>? songs,
+    List<dynamic>? publishedSongs,
     List<Map<String, dynamic>>? artists,
     List<dynamic>? albums,
     List<dynamic>? playlists,
@@ -93,6 +98,7 @@ class _SearchResults {
   }) {
     return _SearchResults(
       songs: songs ?? this.songs,
+      publishedSongs: publishedSongs ?? this.publishedSongs,
       artists: artists ?? this.artists,
       albums: albums ?? this.albums,
       playlists: playlists ?? this.playlists,
@@ -222,6 +228,12 @@ class _SearchPageState extends State<SearchPage> {
       return _fetchSongsForArtist(query, artists.first);
     }, const []);
 
+    final publishedFuture = _guard<List<dynamic>>(
+      'published songs',
+      () => CommunityService.instance.searchTracks(query),
+      const [],
+    );
+
     final albumsFuture = _guard<List<dynamic>>(
       'albums',
       () => getPlaylists(query: query, type: 'album'),
@@ -238,6 +250,7 @@ class _SearchPageState extends State<SearchPage> {
     await Future.wait([
       artistsFuture.then((v) => update((r) => r.copyWith(artists: v))),
       songsFuture.then((v) => update((r) => r.copyWith(songs: v))),
+      publishedFuture.then((v) => update((r) => r.copyWith(publishedSongs: v))),
       albumsFuture.then((v) => update((r) => r.copyWith(albums: v))),
       playlistsFuture.then((v) => update((r) => r.copyWith(playlists: v))),
     ]);
@@ -412,7 +425,11 @@ class _SearchPageState extends State<SearchPage> {
           title: l10n.songs,
           icon: FluentIcons.music_note_1_24_filled,
           color: primaryColor,
-          items: results.songs,
+          items: [
+            ...results.publishedSongs,
+            ...results.songs.take(_maxItemsPerSection),
+          ],
+          limit: _maxItemsPerSection * 2,
           itemBuilder: (song, index, borderRadius) => SongBar(
             song,
             true,

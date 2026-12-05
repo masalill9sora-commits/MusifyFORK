@@ -261,12 +261,22 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
       builder: (lightColorScheme, darkColorScheme) {
         final selectedScheme = isDark ? darkColorScheme : lightColorScheme;
 
-        final colorScheme = ColorScheme.fromSeed(
+        var colorScheme = ColorScheme.fromSeed(
           seedColor: useSystemColor.value && selectedScheme != null
               ? selectedScheme.primary
               : primaryColorSetting,
           brightness: brightness,
         );
+        // Keep the familiar bright green for the default accent while allowing
+        // users to choose their own accent or system colors in Settings.
+        if (isDark &&
+            !useSystemColor.value &&
+            primaryColorSetting == const Color(0xFF1DB954)) {
+          colorScheme = colorScheme.copyWith(
+            primary: const Color(0xFF1ED760),
+            onPrimary: Colors.black,
+          );
+        }
 
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
@@ -278,6 +288,7 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
             systemNavigationBarIconBrightness: iconBrightness,
           ),
           child: MaterialApp.router(
+            debugShowCheckedModeBanner: false,
             themeMode: themeMode,
             darkTheme: getAppTheme(colorScheme),
             theme: getAppTheme(colorScheme),

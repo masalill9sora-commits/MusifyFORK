@@ -37,9 +37,9 @@ import 'package:musify/utilities/url_launcher.dart';
 import 'package:musify/widgets/auto_format_text.dart';
 
 const String checkUrl =
-    'https://raw.githubusercontent.com/gokadzev/Musify/update/check.json';
+    'https://raw.githubusercontent.com/masalill9sora-commits/MusifyFORK/update/check.json';
 const String releasesUrl =
-    'https://api.github.com/repos/gokadzev/Musify/releases/latest';
+    'https://api.github.com/repos/masalill9sora-commits/MusifyFORK/releases/latest';
 
 Future<void> checkAppUpdates() async {
   try {
@@ -265,7 +265,7 @@ Future<String> getDownloadUrl(Map<String, dynamic> map) async {
       ? 'Musify-arm64-v8a.apk'
       : 'Musify.apk';
 
-  return 'https://github.com/gokadzev/Musify/releases/download/$version/$filename';
+  return 'https://github.com/masalill9sora-commits/MusifyFORK/releases/download/$version/$filename';
 }
 
 /// Fetch only the announcement URL from the `check.json` file and set the

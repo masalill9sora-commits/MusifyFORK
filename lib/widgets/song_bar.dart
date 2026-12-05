@@ -53,6 +53,7 @@ List<PopupMenuEntry<String>> _buildSongMenuItems({
   bool canRename = false,
   bool canRemove = false,
   bool showGoToArtist = false,
+  bool supportsOffline = true,
 }) {
   final l10n = context.l10n!;
   final playNextText = l10n.playNext;
@@ -138,7 +139,7 @@ List<PopupMenuEntry<String>> _buildSongMenuItems({
         label: removeFromRecentlyPlayedText,
         colorScheme: colorScheme,
       ),
-    if (!offlineMode.value || songOfflineStatus.value)
+    if (supportsOffline && (!offlineMode.value || songOfflineStatus.value))
       PopupMenuItem<String>(
         value: 'offline',
         child: ValueListenableBuilder<bool>(
@@ -655,7 +656,11 @@ class _SongBarState extends State<SongBar> {
       isRecentSong: widget.isRecentSong == true,
       canRename: canRename,
       canRemove: widget.onRemove != null,
-      showGoToArtist: !offlineMode.value && _songArtist.isNotEmpty,
+      showGoToArtist:
+          !offlineMode.value &&
+          _songArtist.isNotEmpty &&
+          widget.song['communityStreamUrl'] == null,
+      supportsOffline: widget.song['communityStreamUrl'] == null,
     );
   }
 }

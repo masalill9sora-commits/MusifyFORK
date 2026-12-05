@@ -8,6 +8,9 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart' show logger;
 import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/playlists_manager.dart';
+import 'package:musify/services/proxy_manager.dart' show ytClient;
+import 'package:musify/services/spotify_playlist_import.dart';
+import 'package:musify/services/spotify_song_matching.dart';
 import 'package:musify/utilities/flutter_toast.dart';
 import 'package:musify/utilities/formatter.dart';
 import 'package:musify/utilities/url_launcher.dart';
@@ -31,10 +34,11 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
   static bool _importRunning = false;
 
   // Limit concurrency and leave a short pause between batches.
-  static const _batchSize = 12;
-  static const _batchPause = Duration(milliseconds: 150);
+  static const _batchSize = 3;
+  static const _batchPause = Duration(milliseconds: 350);
 
   final _csvController = TextEditingController();
+  final _spotifyUrlController = TextEditingController();
   final _playlistNameController = TextEditingController();
   bool _isImporting = false;
   String? _fileName;
@@ -44,6 +48,7 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
   @override
   void dispose() {
     _csvController.dispose();
+    _spotifyUrlController.dispose();
     _playlistNameController.dispose();
     super.dispose();
   }
@@ -61,6 +66,43 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
     _csvController.text = await File(path).readAsString();
     if (!mounted) return;
     setState(() => _fileName = file.name);
+  }
+
+  Future<void> _importFromLink() async {
+    if (_isImporting) return;
+    if (_importRunning) {
+      showToast(context, context.l10n!.spotifyPlaylistAlreadyImporting);
+      return;
+    }
+    if (spotifyPlaylistId(_spotifyUrlController.text) == null) {
+      showToast(context, context.l10n!.spotifyLinkInvalid);
+      return;
+    }
+    _importRunning = true;
+    setState(() {
+      _isImporting = true;
+      _totalCount = 0;
+    });
+    SpotifyPublicPlaylist playlist;
+    try {
+      playlist = await loadPublicSpotifyPlaylist(_spotifyUrlController.text);
+    } catch (_) {
+      if (mounted) showToast(context, context.l10n!.spotifyLinkUnavailable);
+      return;
+    } finally {
+      _importRunning = false;
+      if (mounted) setState(() => _isImporting = false);
+    }
+    if (!mounted) return;
+    String csv(String value) => '"${value.replaceAll('"', '""')}"';
+    _playlistNameController.text = playlist.name;
+    _csvController.text = [
+      'Song,Artist',
+      ...playlist.tracks.map(
+        (track) => '${csv(track.title)},${csv(track.artist)}',
+      ),
+    ].join('\n');
+    await _importPlaylist();
   }
 
   Future<void> _importPlaylist() async {
@@ -167,6 +209,24 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
     ];
 
     if (!mounted) return;
+    if (foundSongs.isEmpty) {
+      setState(() => _isImporting = false);
+      final missingText = rows
+          .map((row) => '${row.title} - ${row.artist}')
+          .join('\n');
+      await Clipboard.setData(ClipboardData(text: missingText));
+      if (mounted) {
+        showToastWithButton(
+          context,
+          '${context.l10n!.spotifyPlaylistImportFailed}\n${context.l10n!.spotifyPlaylistImportResult(0, rows.length)}\n${context.l10n!.spotifyPlaylistMissingSongs}',
+          context.l10n!.copy,
+          () => Clipboard.setData(ClipboardData(text: missingText)),
+          duration: const Duration(seconds: 8),
+          icon: FluentIcons.warning_24_regular,
+        );
+      }
+      return;
+    }
     final (_, playlistId) = createCustomPlaylist(playlistName, null, context);
     addSongsInCustomPlaylist(context, playlistId, foundSongs);
     setState(() => _isImporting = false);
@@ -254,13 +314,37 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
           expectedArtist: expectedArtist,
           expectedTitle: expectedTitle,
         );
-        if (video == null) return (null, false);
-        return (Map<String, dynamic>.from(returnSongLayout(0, video)), false);
+        if (video != null) {
+          return (Map<String, dynamic>.from(returnSongLayout(0, video)), false);
+        }
+        // Music's songs shelf can omit a track or label its version differently.
+        // Fall back to regular YouTube search only when both title and artist
+        // match, and reject unsolicited remixes, covers and live versions.
+        if (expectedTitle != null && expectedArtist != null) {
+          final base = spotifyBaseTitle(expectedTitle);
+          final results = await ytClient.search
+              .search('$expectedArtist $base')
+              .timeout(const Duration(seconds: 15));
+          for (final candidate in results.take(12)) {
+            if (isSafeVideoMatch(
+              expectedTitle: expectedTitle,
+              expectedArtist: expectedArtist,
+              videoTitle: candidate.title,
+              videoAuthor: candidate.author,
+            )) {
+              return (
+                Map<String, dynamic>.from(returnSongLayout(0, candidate)),
+                false,
+              );
+            }
+          }
+        }
+        return (null, false);
       } on RequestLimitExceededException {
         // A single short retry for a transient hiccup; a second hit means
         // it's a genuine, sustained block.
         if (attempt == maxAttempts - 1) return (null, true);
-        await Future.delayed(const Duration(seconds: 2));
+        await Future.delayed(const Duration(seconds: 5));
       } catch (e, stackTrace) {
         if (attempt == maxAttempts - 1) {
           logger.log(
@@ -325,6 +409,39 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(context.l10n!.spotifyLinkInstructions),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _spotifyUrlController,
+              enabled: !_isImporting,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: context.l10n!.spotifyLinkLabel,
+                hintText: 'https://open.spotify.com/playlist/…',
+                filled: true,
+                fillColor: colorScheme.surfaceContainerHigh,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _isImporting ? null : _importFromLink,
+              icon: const Icon(FluentIcons.link_24_regular),
+              label: Text(
+                _isImporting
+                    ? context.l10n!.spotifyPlaylistImporting
+                    : context.l10n!.spotifyLinkButton,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              context.l10n!.spotifyCsvAlternative,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
             Text(context.l10n!.importSpotifyPlaylistInstructions),
             const SizedBox(height: 16),
             OutlinedButton.icon(

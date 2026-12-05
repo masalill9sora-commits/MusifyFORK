@@ -97,7 +97,7 @@ class NowPlayingControls extends StatelessWidget {
                     onLongPress: () => _copyNowPlayingSong(context, metadata),
                     child: MarqueeTextWidget(
                       text: metadata.title,
-                      fontColor: colorScheme.secondary,
+                      fontColor: colorScheme.onSurface,
                       fontSize: titleFontSize * fontScale,
                       fontWeight: FontWeight.bold,
                     ),
@@ -463,8 +463,8 @@ class _PlaybackControlsRow extends StatelessWidget {
                   ),
                   SizedBox(width: buttonSpacing),
                   PlaybackIconButton(
-                    iconColor: colorScheme.onPrimary,
-                    backgroundColor: colorScheme.primary,
+                    iconColor: colorScheme.surface,
+                    backgroundColor: colorScheme.onSurface,
                     iconSize: controlIconSize,
                     padding: playPadding,
                   ),
