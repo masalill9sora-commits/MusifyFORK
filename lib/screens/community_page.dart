@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/main.dart';
+import 'package:musify/services/account_sync_service.dart';
+import 'package:musify/services/common_services.dart';
 import 'package:musify/services/community_service.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
 
@@ -232,33 +236,10 @@ class _CommunityPageState extends State<CommunityPage> {
   }
 
   Future<void> _account() async {
-    if (service.user != null) {
-      final signout = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(_t(ctx, 'signedIn')),
-          content: Text(service.user!.email ?? ''),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(_t(ctx, 'cancel')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(_t(ctx, 'signout')),
-            ),
-          ],
-        ),
-      );
-      if (signout == true) {
-        await service.client.auth.signOut();
-        if (mounted) await _refresh();
-      }
-      return;
-    }
     if (!mounted) return;
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const _AccountPage()));
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AccountPortalPage()));
     if (mounted) await _refresh();
   }
 
@@ -443,8 +424,331 @@ class _CommunityPageState extends State<CommunityPage> {
   }
 }
 
+class AccountPortalPage extends StatefulWidget {
+  const AccountPortalPage({super.key});
+  @override
+  State<AccountPortalPage> createState() => _AccountPortalPageState();
+}
+
+class _AccountPortalPageState extends State<AccountPortalPage> {
+  final service = CommunityService.instance;
+  final sync = AccountSyncService.instance;
+  bool loading = true, failed = false, restoring = false;
+  int restored = 0, total = 0, restoreFailed = 0;
+
+  String t(String uk, String ru, String en) {
+    final code = Localizations.localeOf(context).languageCode;
+    return code == 'uk'
+        ? uk
+        : code == 'ru'
+        ? ru
+        : en;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_init());
+  }
+
+  Future<void> _init() async {
+    try {
+      await service.initialize();
+      if (mounted)
+        setState(() {
+          loading = false;
+          failed = false;
+        });
+      unawaited(sync.initialize().catchError((Object _) {}));
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          loading = false;
+          failed = true;
+        });
+    }
+  }
+
+  Future<void> _auth(bool signup) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AccountPage(initialSignup: signup),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (service.user != null)
+      unawaited(
+        sync.initialize().then((_) => sync.sync()).catchError((Object _) {}),
+      );
+  }
+
+  Future<void> _signOut() async {
+    if (restoring) return;
+    await sync.sync();
+    if (!mounted) return;
+    final failedSync = sync.status.value != AccountSyncStatus.synced;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_t(ctx, 'signout')),
+        content: Text(
+          failedSync
+              ? t(
+                  'Синхронізація не завершена. Локальні дані залишаться на пристрої, але останні зміни можуть не зберегтися в акаунті. Вийти?',
+                  'Синхронизация не завершена. Данные останутся на устройстве, но последние изменения могут не сохраниться в аккаунте. Выйти?',
+                  'Sync did not finish. Local data remains on this device, but recent changes may not be saved to the account. Sign out?',
+                )
+              : t(
+                  'Локальні завантаження залишаться на цьому пристрої.',
+                  'Локальные загрузки останутся на этом устройстве.',
+                  'Local downloads will remain on this device.',
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(_t(ctx, 'cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_t(ctx, 'signout')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await service.client.auth.signOut();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _restore(List<Map<String, dynamic>> songs) async {
+    if (restoring) return;
+    // makeSongOffline checks that the file really exists, not just its flag.
+    final missing = songs;
+    setState(() {
+      restoring = true;
+      restored = 0;
+      restoreFailed = 0;
+      total = missing.length;
+    });
+    for (final song in missing) {
+      if (!mounted || service.user == null) break;
+      final ok = await makeSongOffline(song);
+      if (mounted)
+        setState(() {
+          restored++;
+          if (!ok) restoreFailed++;
+        });
+    }
+    if (!mounted) return;
+    setState(() => restoring = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          t(
+            'Завершено: $restored із $total, помилок: $restoreFailed',
+            'Завершено: $restored из $total, ошибок: $restoreFailed',
+            'Finished: $restored of $total, failed: $restoreFailed',
+          ),
+        ),
+      ),
+    );
+    await sync.sync();
+  }
+
+  String _syncText(AccountSyncStatus status) => switch (status) {
+    AccountSyncStatus.signedOut => t(
+      'Увійди, щоб синхронізувати бібліотеку.',
+      'Войдите для синхронизации библиотеки.',
+      'Sign in to sync your library.',
+    ),
+    AccountSyncStatus.syncing => t(
+      'Синхронізація…',
+      'Синхронизация…',
+      'Syncing…',
+    ),
+    AccountSyncStatus.synced => t(
+      'Бібліотеку синхронізовано',
+      'Библиотека синхронизирована',
+      'Library synced',
+    ),
+    AccountSyncStatus.error => t(
+      'Не вдалося синхронізувати. Спробуй ще раз.',
+      'Не удалось синхронизировать. Повторите попытку.',
+      'Could not sync. Try again.',
+    ),
+    AccountSyncStatus.differentAccount => t(
+      'Цей пристрій уже прив’язаний до іншого акаунта. Синхронізацію зупинено, щоб не змішати бібліотеки.',
+      'Это устройство уже привязано к другому аккаунту. Синхронизация остановлена, чтобы не смешать библиотеки.',
+      'This device is linked to a different account. Sync is stopped to avoid mixing libraries.',
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(_t(context, 'account'))),
+    body: loading
+        ? const Center(child: CircularProgressIndicator())
+        : failed
+        ? Center(
+            child: TextButton(
+              onPressed: () {
+                setState(() => loading = true);
+                unawaited(_init());
+              },
+              child: Text(_t(context, 'retry')),
+            ),
+          )
+        : ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              if (service.user == null) ...[
+                Text(
+                  t(
+                    'Увійди, щоб зберігати плейлисти та список завантажень.',
+                    'Войдите, чтобы сохранять плейлисты и список загрузок.',
+                    'Sign in to save playlists and your download list.',
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => _auth(false),
+                  child: Text(_t(context, 'signin')),
+                ),
+                TextButton(
+                  onPressed: () => _auth(true),
+                  child: Text(_t(context, 'signup')),
+                ),
+              ] else ...[
+                CircleAvatar(
+                  radius: 36,
+                  child: Text(
+                    (service.user!.userMetadata?['display_name']
+                                ?.toString()
+                                .trim()
+                                .isNotEmpty ??
+                            false)
+                        ? service.user!.userMetadata!['display_name']
+                              .toString()
+                              .trim()
+                              .characters
+                              .first
+                              .toUpperCase()
+                        : 'M',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: Text(
+                    service.user!.userMetadata?['display_name']?.toString() ??
+                        '',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Center(child: Text(service.user!.email ?? '')),
+                const SizedBox(height: 20),
+                ValueListenableBuilder<AccountSyncStatus>(
+                  valueListenable: sync.status,
+                  builder: (_, state, __) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_syncText(state)),
+                      TextButton.icon(
+                        onPressed: state == AccountSyncStatus.syncing
+                            ? null
+                            : () => unawaited(sync.sync()),
+                        icon: const Icon(Icons.sync),
+                        label: Text(
+                          t('Синхронізувати', 'Синхронизировать', 'Sync now'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                Text(
+                  t(
+                    'Збережені завантаження',
+                    'Сохранённые загрузки',
+                    'Saved downloads',
+                  ),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  t(
+                    'У хмарі зберігається лише список. Аудіо треба скачати на кожен пристрій.',
+                    'В облаке хранится только список. Аудио нужно скачать на каждое устройство.',
+                    'Only the list is stored in the cloud. Download audio on each device.',
+                  ),
+                ),
+                ValueListenableBuilder<List<Map<String, dynamic>>>(
+                  valueListenable: sync.savedDownloads,
+                  builder: (_, songs, __) => Column(
+                    children: [
+                      if (restoring)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Text(
+                            '$restored / $total${restoreFailed > 0 ? ' • $restoreFailed ${t('помилок', 'ошибок', 'failed')}' : ''}',
+                          ),
+                        ),
+                      if (songs.isNotEmpty)
+                        FilledButton.icon(
+                          onPressed: restoring ? null : () => _restore(songs),
+                          icon: const Icon(Icons.download),
+                          label: Text(
+                            t(
+                              'Скачати відсутні',
+                              'Скачать отсутствующие',
+                              'Download missing',
+                            ),
+                          ),
+                        ),
+                      for (final song in songs)
+                        ListTile(
+                          title: Text(song['title']?.toString() ?? ''),
+                          subtitle: Text(song['artist']?.toString() ?? ''),
+                          trailing: ValueListenableBuilder<List>(
+                            valueListenable: userOfflineSongs,
+                            builder: (_, offline, __) => Icon(
+                              offline.any(
+                                    (s) =>
+                                        s is Map && s['ytid'] == song['ytid'],
+                                  )
+                                  ? Icons.download_done
+                                  : Icons.cloud_download_outlined,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.library_music_outlined),
+                  title: Text(_t(context, 'community')),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CommunityPage(),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: restoring ? null : _signOut,
+                  child: Text(_t(context, 'signout')),
+                ),
+              ],
+              const MiniPlayerBottomSpace(),
+            ],
+          ),
+  );
+}
+
 class _AccountPage extends StatefulWidget {
-  const _AccountPage();
+  const _AccountPage({this.initialSignup = false});
+  final bool initialSignup;
   @override
   State<_AccountPage> createState() => _AccountPageState();
 }
@@ -454,6 +758,12 @@ class _AccountPageState extends State<_AccountPage> {
       password = TextEditingController(),
       name = TextEditingController();
   bool signup = false, busy = false;
+  @override
+  void initState() {
+    super.initState();
+    signup = widget.initialSignup;
+  }
+
   @override
   void dispose() {
     email.dispose();

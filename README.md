@@ -12,6 +12,8 @@ MusifyFORK is an independent fork of [Musify](https://github.com/gokadzev/Musify
 - A single import menu in the library and settings: public Spotify playlists by link or CSV, and accessible YouTube / YouTube Music playlists by link. Spotify tracks are matched to available YouTube results; audio is not downloaded from Spotify. Matches may be missing or incorrect.
 - Account-based audio publishing with an optional cover and a self-declared artist credit. Published tracks appear alongside other songs on the home screen and in search; users can manage their own uploads in settings.
 - Grouped settings for playback, library and data, device sync and other options. Existing Musify functionality and app translations remain available.
+- Account access from the home avatar; private sync of playlists, favourites and listening history. The saved downloads list is synced; audio files remain on the device and must be downloaded again on another device. A device is bound to its first account to prevent accidental cross-account library mixing.
+- Playlist playback defaults to repeat all; the player controls can still change repeat mode.
 
 ### Import limitations
 
@@ -52,6 +54,8 @@ MusifyFORK — независимый форк [Musify](https://github.com/gokad
 - Единое меню импорта в библиотеке и настройках: доступные плейлисты Spotify по ссылке или через CSV, YouTube / YouTube Music — по ссылке. Для треков Spotify подбираются доступные результаты YouTube; аудио из Spotify не скачивается. Часть совпадений может отсутствовать или быть неточной.
 - Публикация аудио через аккаунт: обложка по желанию и указание исполнителя пользователем. Опубликованные песни появляются вместе с остальными на главной и в поиске; управлять своими публикациями можно в настройках.
 - Настройки сгруппированы по воспроизведению, библиотеке и данным, синхронизации и другим разделам. Существующие функции Musify и языки приложения сохранены.
+- Вход в аккаунт с аватара на главной; приватная синхронизация плейлистов, избранного и истории. Синхронизируется список загрузок, но аудиофайлы остаются на устройстве: на другом устройстве их нужно скачать заново. Устройство привязывается к первому аккаунту, чтобы случайно не смешать библиотеки.
+- При запуске плейлиста по умолчанию включается повтор всех треков; режим можно изменить в плеере.
 
 ### Ограничения импорта
 

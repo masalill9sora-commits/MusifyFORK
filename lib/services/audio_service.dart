@@ -2262,7 +2262,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     bool? shuffle,
   }) async {
     try {
-      if (playlist != null && playlist['list'] != null) {
+      if (playlist != null &&
+          playlist['list'] is List &&
+          (playlist['list'] as List).isNotEmpty) {
+        if (repeatNotifier.value == AudioServiceRepeatMode.none) {
+          await setRepeatMode(AudioServiceRepeatMode.all);
+        }
         await addPlaylistToQueue(
           List<Map>.from(playlist['list']),
           replace: true,

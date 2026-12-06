@@ -25,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
+import 'package:musify/screens/community_page.dart';
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/community_service.dart';
 import 'package:musify/services/listening_stats_service.dart';
@@ -117,8 +118,16 @@ class _HomePageState extends State<HomePage> {
             ],
             selected: _filter,
             onSelected: (value) => setState(() => _filter = value),
-            settingsLabel: l10n.settings,
-            onSettings: () => context.go('/settings'),
+            settingsLabel: Localizations.localeOf(context).languageCode == 'uk'
+                ? 'Акаунт'
+                : Localizations.localeOf(context).languageCode == 'ru'
+                ? 'Аккаунт'
+                : 'Account',
+            onSettings: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AccountPortalPage(),
+              ),
+            ),
           ),
           Expanded(
             child: SingleChildScrollView(

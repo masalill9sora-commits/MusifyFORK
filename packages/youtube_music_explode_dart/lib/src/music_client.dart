@@ -221,6 +221,7 @@ class MusicClient {
     String query, {
     String? expectedArtist,
     String? expectedTitle,
+    bool Function(String title, String artist)? matches,
   }) async {
     final normalizedQuery = query.trim();
     if (normalizedQuery.isEmpty) return null;
@@ -231,7 +232,8 @@ class MusicClient {
       'params': _songsSearchParams,
     }, validate: true);
 
-    final isValidating = expectedArtist != null || expectedTitle != null;
+    final isValidating =
+        expectedArtist != null || expectedTitle != null || matches != null;
     Video? fallback;
     for (final item in _findRenderers(
       root,
@@ -249,10 +251,15 @@ class MusicClient {
       final video = _trackVideo(item, videoId, title, artist, null);
       fallback ??= video;
 
-      if (expectedArtist != null && !_looselyMatch(artist, expectedArtist)) {
+      if (matches != null && !matches(title, artist)) continue;
+      if (matches == null &&
+          expectedArtist != null &&
+          !_looselyMatch(artist, expectedArtist)) {
         continue;
       }
-      if (expectedTitle != null && !_looselyMatch(title, expectedTitle)) {
+      if (matches == null &&
+          expectedTitle != null &&
+          !_looselyMatch(title, expectedTitle)) {
         continue;
       }
 

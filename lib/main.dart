@@ -33,6 +33,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/localization/app_localizations.dart';
 import 'package:musify/screens/local_sync_page.dart';
+import 'package:musify/services/account_sync_service.dart';
 import 'package:musify/services/audio_service.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/desktop_media_artwork.dart';
@@ -213,6 +214,12 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(LocalSyncService.instance.syncOnResume());
+      unawaited(
+        AccountSyncService.instance
+            .initialize()
+            .then((_) => AccountSyncService.instance.sync())
+            .catchError((Object _) {}),
+      );
     }
     super.didChangeAppLifecycleState(state);
     // Persist listening stats when the app leaves the foreground. This is the
@@ -239,6 +246,7 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
       showIncomingPairingDialog,
     );
     unawaited(LocalSyncService.instance.dispose());
+    unawaited(AccountSyncService.instance.dispose());
     unawaited(linuxMediaControls?.dispose());
     unawaited(windowsMediaControls?.dispose());
     Hive.close();
@@ -330,6 +338,10 @@ Future<void> initialisation() async {
 
     // Nothing else removes cache entries nobody asks for again.
     unawaited(cleanupOldCacheEntries());
+
+    unawaited(
+      AccountSyncService.instance.initialize().catchError((Object _) {}),
+    );
 
     unawaited(() async {
       try {

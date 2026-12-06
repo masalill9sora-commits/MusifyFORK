@@ -9,6 +9,7 @@ import 'package:musify/main.dart' show logger;
 import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/playlists_manager.dart';
 import 'package:musify/services/proxy_manager.dart' show ytClient;
+import 'package:musify/services/spotify_known_video.dart';
 import 'package:musify/services/spotify_playlist_import.dart';
 import 'package:musify/services/spotify_song_matching.dart';
 import 'package:musify/utilities/flutter_toast.dart';
@@ -297,65 +298,105 @@ class _ImportSpotifyPlaylistPageState extends State<ImportSpotifyPlaylistPage> {
     return (found: found, missing: missing, rateLimited: false);
   }
 
-  /// Returns the best match for [query], or `null` if none was found.
-  /// The second value is `true` when YouTube is actively rate-limiting this
-  /// device, so the caller can stop the whole import instead of retrying
-  /// every remaining song for minutes on end.
+  /// Search music and regular videos independently so a failure in one
+  /// provider does not prevent the other from being tried.
   Future<(Map<String, dynamic>?, bool)> _findSongWithRetry(
     String query, {
     String? expectedArtist,
     String? expectedTitle,
   }) async {
-    const maxAttempts = 2;
-    for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        final video = await ytMusicClient.music.searchSong(
-          query,
-          expectedArtist: expectedArtist,
-          expectedTitle: expectedTitle,
-        );
-        if (video != null) {
-          return (Map<String, dynamic>.from(returnSongLayout(0, video)), false);
-        }
-        // Music's songs shelf can omit a track or label its version differently.
-        // Fall back to regular YouTube search only when both title and artist
-        // match, and reject unsolicited remixes, covers and live versions.
-        if (expectedTitle != null && expectedArtist != null) {
-          final base = spotifyBaseTitle(expectedTitle);
-          final results = await ytClient.search
-              .search('$expectedArtist $base')
-              .timeout(const Duration(seconds: 15));
-          for (final candidate in results.take(12)) {
-            if (isSafeVideoMatch(
-              expectedTitle: expectedTitle,
-              expectedArtist: expectedArtist,
-              videoTitle: candidate.title,
-              videoAuthor: candidate.author,
-            )) {
-              return (
-                Map<String, dynamic>.from(returnSongLayout(0, candidate)),
-                false,
-              );
-            }
+    if (expectedArtist == null ||
+        expectedTitle == null ||
+        expectedArtist.trim().isEmpty ||
+        expectedTitle.trim().isEmpty) {
+      return (null, false);
+    }
+    final queries = spotifySearchQueries(expectedTitle, expectedArtist);
+
+    Map<String, dynamic> layout(Video video) {
+      final song = Map<String, dynamic>.from(returnSongLayout(0, video));
+      // The formatter splits on the first dash, which breaks titles such as
+      // "Napoleon's Song - Remix". Keep the source playlist's verified labels.
+      song['title'] = expectedTitle;
+      song['artist'] = expectedArtist;
+      return song;
+    }
+
+    // Each source gets a transient retry; a repeated rate limit stops import.
+    Future<(Video?, bool)> attempt(Future<Video?> Function() operation) async {
+      for (var i = 0; i < 2; i++) {
+        try {
+          return (await operation(), false);
+        } on RequestLimitExceededException {
+          if (i == 1) return (null, true);
+          await Future.delayed(const Duration(seconds: 5));
+        } catch (e, stackTrace) {
+          if (i == 1) {
+            logger.log(
+              'Error searching Spotify import match for "$query"',
+              error: e,
+              stackTrace: stackTrace,
+            );
+            return (null, false);
           }
+          await Future.delayed(const Duration(milliseconds: 500));
         }
-        return (null, false);
-      } on RequestLimitExceededException {
-        // A single short retry for a transient hiccup; a second hit means
-        // it's a genuine, sustained block.
-        if (attempt == maxAttempts - 1) return (null, true);
-        await Future.delayed(const Duration(seconds: 5));
-      } catch (e, stackTrace) {
-        if (attempt == maxAttempts - 1) {
-          logger.log(
-            'Error searching Spotify import match for "$query"',
-            error: e,
-            stackTrace: stackTrace,
-          );
-          return (null, false);
-        }
-        await Future.delayed(Duration(milliseconds: 500 * (attempt + 1)));
       }
+      return (null, false);
+    }
+
+    // An exact official upload omitted from search can still have public
+    // oEmbed metadata even when YouTube's player endpoint rejects this device.
+    // This only checks title/artist, not playback availability.
+    final knownId = knownSpotifyVideoId(expectedTitle, expectedArtist);
+    if (knownId != null) {
+      final (video, limited) = await attempt(
+        () => lookupKnownSpotifyVideo(
+          knownId,
+          expectedTitle: expectedTitle,
+          expectedArtist: expectedArtist,
+        ),
+      );
+      if (limited) return (null, true);
+      if (video != null) return (layout(video), false);
+    }
+
+    for (final search in queries.take(2)) {
+      final (video, limited) = await attempt(
+        () => ytMusicClient.music
+            .searchSong(
+              search,
+              matches: (title, artist) => isSafeMusicMatch(
+                expectedTitle: expectedTitle,
+                expectedArtist: expectedArtist,
+                musicTitle: title,
+                musicArtist: artist,
+              ),
+            )
+            .timeout(const Duration(seconds: 15)),
+      );
+      if (limited) return (null, true);
+      if (video != null) return (layout(video), false);
+    }
+
+    for (final search in queries.reversed.take(2)) {
+      final (video, limited) = await attempt(() async {
+        final results = await ytClient.search
+            .search(search)
+            .timeout(const Duration(seconds: 15));
+        for (final candidate in results.take(20)) {
+          if (isSafeVideoMatch(
+            expectedTitle: expectedTitle,
+            expectedArtist: expectedArtist,
+            videoTitle: candidate.title,
+            videoAuthor: candidate.author,
+          ))
+            return candidate;
+        }
+        return null;
+      });
+      if (limited) return (null, true);
+      if (video != null) return (layout(video), false);
     }
     return (null, false);
   }
